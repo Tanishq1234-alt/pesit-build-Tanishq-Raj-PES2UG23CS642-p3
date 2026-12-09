@@ -3,7 +3,7 @@ from datetime import date
 
 import pandas as pd
 
-from p3_report import build_late_delivery_report, load_holidays, load_shipments
+from p3_report import build_late_delivery_report, build_shipment_details, load_holidays, load_shipments
 
 
 class LateDeliveryReportTests(unittest.TestCase):
@@ -42,6 +42,18 @@ class LateDeliveryReportTests(unittest.TestCase):
             ("future", "H", pd.Timestamp("2026-12-01"), pd.Timestamp("2026-12-09"), pd.NaT),
         ], columns=["shipment_id", "hub", "created_at", "promised_by", "delivered_at"])
         self.assertTrue(build_late_delivery_report(shipments, {}, date(2026, 12, 8)).empty)
+
+    def test_shipment_details_use_shared_holiday_adjustment_and_status(self):
+        shipments = pd.DataFrame([
+            ("on", "H", pd.Timestamp("2026-12-01"), pd.Timestamp("2026-12-06 23:59"), pd.Timestamp("2026-12-07 23:59")),
+            ("late", "H", pd.Timestamp("2026-12-01"), pd.Timestamp("2026-12-06 23:59"), pd.NaT),
+            ("future", "H", pd.Timestamp("2026-12-01"), pd.Timestamp("2026-12-09 00:00"), pd.NaT),
+        ], columns=["shipment_id", "hub", "created_at", "promised_by", "delivered_at"])
+        details = build_shipment_details(shipments, {"H": {date(2026, 12, 6)}}, date(2026, 12, 8))
+        self.assertEqual(details["shipment_id"].tolist(), ["late", "on"])
+        self.assertEqual(details.loc[details["shipment_id"] == "on", "adjusted_deadline"].iloc[0], pd.Timestamp("2026-12-07 23:59"))
+        self.assertEqual(details.set_index("shipment_id").loc["late", "status"], "Breached")
+        self.assertEqual(details.set_index("shipment_id").loc["on", "status"], "On time")
 
 
 if __name__ == "__main__":

@@ -98,6 +98,31 @@ def build_late_delivery_report(
     return report.reset_index()
 
 
+def build_shipment_details(
+    shipments: pd.DataFrame,
+    holidays: dict[str, set[date]],
+    report_date: date = REPORT_DATE,
+) -> pd.DataFrame:
+    """Return due shipments with original/holiday-adjusted deadlines and status."""
+    required = set(SHIPMENT_COLUMNS)
+    missing = required - set(shipments.columns)
+    if missing:
+        raise ValueError(f"Shipment data is missing required columns: {', '.join(sorted(missing))}")
+    details = shipments.copy()
+    details["adjusted_deadline"] = [
+        _adjust_deadline(pd.Timestamp(deadline), str(hub), holidays)
+        for hub, deadline in zip(details["hub"], details["promised_by"])
+    ]
+    cutoff = pd.Timestamp.combine(report_date, time.max)
+    details = details.loc[details["adjusted_deadline"] <= cutoff].copy()
+    on_time = details["delivered_at"].notna() & (details["delivered_at"] <= details["adjusted_deadline"])
+    details["status"] = on_time.map({True: "On time", False: "Breached"})
+    details = details.rename(columns={"promised_by": "original_deadline", "delivered_at": "delivery_timestamp"})
+    return details[[
+        "shipment_id", "hub", "original_deadline", "adjusted_deadline", "delivery_timestamp", "status"
+    ]].sort_values(["status", "hub", "adjusted_deadline", "shipment_id"], ascending=[True, True, True, True])
+
+
 def load_late_delivery_report(
     report_date: date = REPORT_DATE,
     shipments_path: Path | str = SHIPMENTS_PATH,
